@@ -1,0 +1,181 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RoRoRita Chat</title>
+<style>
+body {margin:0; font-family: Arial; background:#e5ddd5;}
+.container {max-width:600px; margin:20px auto; padding:20px; background:#fff; border-radius:10px; box-shadow:0 0 10px rgba(0,0,0,0.1);}
+h2 {text-align:center;}
+input, button {width:100%; padding:10px; margin:5px 0; border-radius:10px; border:1px solid #ccc;}
+button {background:#075e54; color:#fff; font-weight:bold; cursor:pointer;}
+button:hover {background:#0a7860;}
+.chat {padding:10px; height:50vh; overflow-y:auto; display:flex; flex-direction:column; background:#f0f0f0; border:1px solid #ccc; border-radius:10px;}
+.message {padding:10px 15px; margin:5px 0; border-radius:15px; max-width:80%; clear:both;}
+.me {background:#dcf8c6; color:#000; margin-left:auto;}
+.her {background:#fff; color:#000; margin-right:auto;}
+#msgInput {margin-top:10px; border-radius:20px;}
+
+/* البحث */
+.search-box {display:flex; gap:10px; margin:10px 0;}
+.search-box input {flex:1; padding:10px; border-radius:20px; border:1px solid #888;}
+.search-box button {padding:10px 20px; border:none; border-radius:20px; background:#128C7E; color:#fff; font-weight:bold; cursor:pointer;}
+.search-result {background:#fff; border-radius:10px; padding:5px; max-height:150px; overflow-y:auto;}
+.search-result div {padding:10px; border-bottom:1px solid #ddd; cursor:pointer; border-radius:10px; transition: background 0.2s;}
+.search-result div:hover {background:#f0f0f0;}
+
+/* Responsive */
+@media (max-width: 768px){
+  .container {margin:10px; padding:10px;}
+  .chat {height:40vh;}
+}
+</style>
+</head>
+<body>
+
+<!-- تسجيل الدخول -->
+<div class="container" id="loginDiv">
+  <h2>RoRoRita تسجيل الدخول / إنشاء حساب</h2>
+  <input type="text" id="username" placeholder="اسم المستخدم">
+  <input type="password" id="password" placeholder="كلمة السر">
+  <button id="registerBtn">إنشاء حساب</button>
+  <button id="loginBtn">تسجيل الدخول</button>
+  <p id="status" style="color:red; text-align:center;"></p>
+</div>
+
+<!-- الدردشة -->
+<div class="container" id="chatDiv" style="display:none;">
+  <h2>RoRoRita Chat</h2>
+
+  <!-- البحث -->
+  <div class="search-box">
+    <input type="text" id="searchUserInput" placeholder="ابحث عن مستخدم...">
+    <button id="searchBtn">🔍 بحث</button>
+  </div>
+  <div class="search-result" id="searchResult"></div>
+
+  <div class="chat" id="chat"></div>
+  <input type="text" id="msgInput" placeholder="اكتب رسالتك واضغط Enter">
+</div>
+
+<script type="module">
+import { initializeApp } from "https://www.gstatic.com/firebasejs/12.6.0/firebase-app.js";
+import { getDatabase, ref, set, push, onChildAdded, get } from "https://www.gstatic.com/firebasejs/12.6.0/firebase-database.js";
+
+// إعداد Firebase
+const firebaseConfig = {
+  apiKey: "AIzaSyAqSWSYlh7UCwdpZXtQUIKppyJaTn2lP2I",
+  authDomain: "yytyui.firebaseapp.com",
+  databaseURL: "https://yytyui-default-rtdb.firebaseio.com",
+  projectId: "yytyui",
+  storageBucket: "yytyui.firebasestorage.app",
+  messagingSenderId: "155268068190",
+  appId: "1:155268068190:web:62c1e04dd17892dcc695cf"
+};
+const app = initializeApp(firebaseConfig);
+const db = getDatabase(app);
+
+// عناصر HTML
+const loginDiv = document.getElementById("loginDiv");
+const chatDiv = document.getElementById("chatDiv");
+const status = document.getElementById("status");
+const usernameInput = document.getElementById("username");
+const passwordInput = document.getElementById("password");
+const searchUserInput = document.getElementById("searchUserInput");
+const searchBtn = document.getElementById("searchBtn");
+const searchResult = document.getElementById("searchResult");
+const chatEl = document.getElementById("chat");
+const msgInput = document.getElementById("msgInput");
+
+let currentUser = "";
+let chatWith = "";
+
+// إنشاء حساب
+document.getElementById("registerBtn").addEventListener("click", async ()=>{
+  const username = usernameInput.value.trim();
+  const password = passwordInput.value.trim();
+  if(!username || !password){status.textContent="املأ جميع الحقول"; return;}
+  const userRef = ref(db, "users/" + username);
+  const snapshot = await get(userRef);
+  if(snapshot.exists()){
+    status.textContent="اسم المستخدم موجود بالفعل!";
+  } else {
+    await set(userRef, {password: password});
+    status.style.color="green";
+    status.textContent="تم إنشاء الحساب بنجاح!";
+  }
+});
+
+// تسجيل الدخول
+document.getElementById("loginBtn").addEventListener("click", async ()=>{
+  const username = usernameInput.value.trim();
+  const password = passwordInput.value.trim();
+  if(!username || !password){status.textContent="املأ جميع الحقول"; return;}
+  const userRef = ref(db, "users/" + username);
+  const snapshot = await get(userRef);
+  if(snapshot.exists() && snapshot.val().password === password){
+    currentUser = username;
+    loginDiv.style.display="none";
+    chatDiv.style.display="block";
+    chatEl.innerHTML="";
+  } else {
+    status.textContent="اسم المستخدم أو كلمة السر خاطئة";
+  }
+});
+
+// البحث عن مستخدم
+searchBtn.addEventListener("click", async ()=>{
+  const searchName = searchUserInput.value.trim();
+  searchResult.innerHTML = "";
+  if(!searchName){searchResult.innerHTML="اكتب اسم مستخدم للبحث"; return;}
+  const usersRef = ref(db,"users");
+  const snapshot = await get(usersRef);
+  let found=false;
+  snapshot.forEach((child)=>{
+    if(child.key.includes(searchName) && child.key !== currentUser){
+      found=true;
+      const div = document.createElement("div");
+      div.textContent = child.key;
+      div.addEventListener("click", ()=>{
+        chatWith = child.key;
+        chatEl.innerHTML="";
+        initChat();
+        searchResult.innerHTML = "";
+      });
+      searchResult.appendChild(div);
+    }
+  });
+  if(!found) searchResult.innerHTML="❌ المستخدم غير موجود";
+});
+
+// تفعيل الدردشة
+function initChat(){
+  msgInput.value="";
+  msgInput.focus();
+
+  // إرسال رسالة نصية
+  msgInput.addEventListener("keypress", function(e){
+    if(e.key==="Enter" && msgInput.value.trim()!==""){
+      push(ref(db,"messages"), {from: currentUser, to: chatWith, text: msgInput.value.trim()});
+      msgInput.value="";
+    }
+  });
+
+  // استقبال الرسائل
+  const messagesRef = ref(db,"messages");
+  onChildAdded(messagesRef, (snapshot)=>{
+    const msg = snapshot.val();
+    if((msg.from===currentUser && msg.to===chatWith) || (msg.from===chatWith && msg.to===currentUser)){
+      const div = document.createElement("div");
+      div.className = "message " + (msg.from===currentUser?"me":"her");
+      div.textContent = msg.from + ": " + msg.text;
+      chatEl.appendChild(div);
+      chatEl.scrollTop = chatEl.scrollHeight;
+    }
+  });
+}
+</script>
+
+</body>
+</html>
